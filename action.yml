@@ -1,0 +1,55 @@
+name: 'AI Code Reviewer'
+description: 'Automatically review pull requests using the Claude API'
+author: 'Soupraa'
+
+branding:
+  icon: 'code'
+  color: 'purple'
+
+inputs:
+  anthropic_api_key:
+    description: 'Anthropic API key used to call Claude'
+    required: true
+  github_token:
+    description: 'GitHub token used to read diffs and post review comments'
+    required: true
+  model:
+    description: 'Claude model to use for review'
+    required: false
+    default: 'claude-sonnet-4-5'
+  max_tokens:
+    description: 'Maximum number of output tokens for the Claude response'
+    required: false
+    default: '4096'
+  exclude_patterns:
+    description: |
+      Newline-separated list of glob patterns for files to exclude from review.
+      These are added to the built-in exclusions (lockfiles, minified files, etc.).
+      Example:
+        exclude_patterns: |
+          src/generated/**
+          **/*.pb.go
+    required: false
+    default: ''
+  skip_drafts:
+    description: 'Skip draft pull requests (true/false)'
+    required: false
+    default: 'true'
+  max_file_size_kb:
+    description: 'Maximum size of a single file diff in KB before that file is skipped'
+    required: false
+    default: '500'
+  max_diff_size_kb:
+    description: 'Maximum total diff size in KB before remaining files are skipped'
+    required: false
+    default: '2000'
+
+outputs:
+  review_posted:
+    description: 'Whether a review was posted to the pull request (true/false)'
+  findings_count:
+    description: 'Total number of findings returned by the review'
+
+runs:
+  using: 'node20'
+  main: 'dist/index.js'

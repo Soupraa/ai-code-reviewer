@@ -1,0 +1,38 @@
+name: AI Code Review
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: Soupraa/ai-code-reviewer@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+
+          # Claude model to use. claude-sonnet-4-5 is the default.
+          model: claude-sonnet-4-5
+
+          # Maximum output tokens per Claude response.
+          max_tokens: 4096
+
+          # Set to false to also review draft pull requests.
+          skip_drafts: true
+
+          # Per-file patch size limit in KB. Files larger than this are skipped.
+          max_file_size_kb: 500
+
+          # Total diff size limit in KB. Files beyond this limit are skipped.
+          max_diff_size_kb: 2000
+
+          # Additional files to exclude (one glob pattern per line).
+          # These are added on top of the built-in exclusions.
+          exclude_patterns: |
+            src/generated/**
+            **/*.pb.go
