@@ -1,5 +1,6 @@
 node_modules/
-dist/
+dist/*.map
+# dist/index.js is committed — it is the action's runtime bundle
 .env
 .env.*
 !.env.example
