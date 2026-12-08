@@ -1332,7 +1332,7 @@ var require_util = __commonJS({
       }
       return servername;
     }
-    function deepClone(obj) {
+    function deepClone2(obj) {
       return JSON.parse(JSON.stringify(obj));
     }
     function isAsyncIterable2(obj) {
@@ -1656,7 +1656,7 @@ var require_util = __commonJS({
       parseKeepAliveTimeout,
       destroy,
       bodyLength,
-      deepClone,
+      deepClone: deepClone2,
       ReadableStreamFrom: ReadableStreamFrom2,
       isBuffer,
       validateHandler,
@@ -20508,7 +20508,7 @@ function isObj(obj) {
 }
 function checkNever(_value) {
 }
-var startsWithSchemeRegexp, isAbsoluteURL, isArray, isReadonlyArray, validatePositiveInteger, CREDENTIAL_OPTIONS, safeJSON;
+var startsWithSchemeRegexp, isAbsoluteURL, isArray, isReadonlyArray, validatePositiveInteger, CREDENTIAL_OPTIONS, safeJSON, pop;
 var init_values = __esm({
   "node_modules/@anthropic-ai/sdk/internal/utils/values.mjs"() {
     init_error();
@@ -20535,6 +20535,194 @@ var init_values = __esm({
         return void 0;
       }
     };
+    pop = (obj, key) => {
+      const value = obj[key];
+      delete obj[key];
+      return value;
+    };
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/internal/utils/bytes.mjs
+function concatBytes(buffers) {
+  let length = 0;
+  for (const buffer of buffers) {
+    length += buffer.length;
+  }
+  const output2 = new Uint8Array(length);
+  let index = 0;
+  for (const buffer of buffers) {
+    output2.set(buffer, index);
+    index += buffer.length;
+  }
+  return output2;
+}
+function encodeUTF8(str) {
+  let encoder;
+  return (encodeUTF8_ ?? (encoder = new globalThis.TextEncoder(), encodeUTF8_ = encoder.encode.bind(encoder)))(str);
+}
+function decodeUTF8(bytes) {
+  let decoder;
+  return (decodeUTF8_ ?? (decoder = new globalThis.TextDecoder(), decodeUTF8_ = decoder.decode.bind(decoder)))(bytes);
+}
+var encodeUTF8_, decodeUTF8_;
+var init_bytes = __esm({
+  "node_modules/@anthropic-ai/sdk/internal/utils/bytes.mjs"() {
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/internal/utils/base64.mjs
+var fromBase64;
+var init_base64 = __esm({
+  "node_modules/@anthropic-ai/sdk/internal/utils/base64.mjs"() {
+    init_error();
+    fromBase64 = (str) => {
+      if (typeof globalThis.Buffer !== "undefined") {
+        const buf = globalThis.Buffer.from(str, "base64");
+        return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+      }
+      if (typeof atob !== "undefined") {
+        const bstr = atob(str);
+        const buf = new Uint8Array(bstr.length);
+        for (let i = 0; i < bstr.length; i++) {
+          buf[i] = bstr.charCodeAt(i);
+        }
+        return buf;
+      }
+      throw new AnthropicError("Cannot decode base64 string; Expected `Buffer` or `atob` to be defined");
+    };
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/internal/utils/env.mjs
+var readEnv;
+var init_env = __esm({
+  "node_modules/@anthropic-ai/sdk/internal/utils/env.mjs"() {
+    readEnv = (env) => {
+      if (typeof globalThis.process !== "undefined") {
+        return globalThis.process.env?.[env]?.trim() || void 0;
+      }
+      if (typeof globalThis.Deno !== "undefined") {
+        return globalThis.Deno.env?.get?.(env)?.trim() || void 0;
+      }
+      return void 0;
+    };
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/internal/utils/log.mjs
+function noop3() {
+}
+function makeLogFn(fnLevel, logger, logLevel) {
+  if (!logger || levelNumbers[fnLevel] > levelNumbers[logLevel]) {
+    return noop3;
+  } else {
+    return logger[fnLevel].bind(logger);
+  }
+}
+function filterLogger(logger, logLevel) {
+  const cachedLogger = cachedLoggers.get(logger);
+  if (cachedLogger && cachedLogger[0] === logLevel) {
+    return cachedLogger[1];
+  }
+  const levelLogger = {
+    error: makeLogFn("error", logger, logLevel),
+    warn: makeLogFn("warn", logger, logLevel),
+    info: makeLogFn("info", logger, logLevel),
+    debug: makeLogFn("debug", logger, logLevel)
+  };
+  cachedLoggers.set(logger, [logLevel, levelLogger]);
+  return levelLogger;
+}
+function loggerFor(client) {
+  const logger = client.logger;
+  const logLevel = client.logLevel ?? "off";
+  if (!logger) {
+    return noopLogger;
+  }
+  return filterLogger(logger, logLevel);
+}
+function defaultLogger() {
+  const envLevel = readEnv("ANTHROPIC_LOG");
+  if (!cachedDefaultLogger || envLevel !== lastEnvLevel) {
+    lastEnvLevel = envLevel;
+    cachedDefaultLogger = filterLogger(console, parseLogLevel(envLevel, "process.env['ANTHROPIC_LOG']", filterLogger(console, defaultLogLevel)) ?? defaultLogLevel);
+  }
+  return cachedDefaultLogger;
+}
+function debugLogRequestDetails(logger, message, details) {
+  if (logger.debug === noop3) {
+    return;
+  }
+  logger.debug(message, formatRequestDetails(details));
+}
+var defaultLogLevel, levelNumbers, parseLogLevel, noopLogger, cachedLoggers, lastEnvLevel, cachedDefaultLogger, formatRequestDetails;
+var init_log = __esm({
+  "node_modules/@anthropic-ai/sdk/internal/utils/log.mjs"() {
+    init_values();
+    init_env();
+    defaultLogLevel = "warn";
+    levelNumbers = {
+      off: 0,
+      error: 200,
+      warn: 300,
+      info: 400,
+      debug: 500
+    };
+    parseLogLevel = (maybeLevel, sourceName, logger) => {
+      if (!maybeLevel) {
+        return void 0;
+      }
+      if (hasOwn(levelNumbers, maybeLevel)) {
+        return maybeLevel;
+      }
+      logger.warn(`${sourceName} was set to ${JSON.stringify(maybeLevel)}, expected one of ${JSON.stringify(Object.keys(levelNumbers))}`);
+      return void 0;
+    };
+    noopLogger = {
+      error: noop3,
+      warn: noop3,
+      info: noop3,
+      debug: noop3
+    };
+    cachedLoggers = /* @__PURE__ */ new WeakMap();
+    formatRequestDetails = (details) => {
+      if (details.options) {
+        details.options = { ...details.options };
+        delete details.options["headers"];
+        delete details.options["__span"];
+      }
+      if (details.headers) {
+        details.headers = Object.fromEntries((details.headers instanceof Headers ? [...details.headers] : Object.entries(details.headers)).map(([name, value]) => [
+          name,
+          name.toLowerCase() === "authorization" || name.toLowerCase() === "proxy-authorization" || name.toLowerCase() === "api-key" || name.toLowerCase() === "x-api-key" || name.toLowerCase() === "x-amz-security-token" || name.toLowerCase() === "cookie" || name.toLowerCase() === "set-cookie" ? "***" : value
+        ]));
+      }
+      if ("retryOfRequestLogID" in details) {
+        if (details.retryOfRequestLogID) {
+          details.retryOf = details.retryOfRequestLogID;
+        }
+        delete details.retryOfRequestLogID;
+      }
+      return details;
+    };
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/internal/utils/uuid.mjs
+var uuid42;
+var init_uuid = __esm({
+  "node_modules/@anthropic-ai/sdk/internal/utils/uuid.mjs"() {
+    uuid42 = function() {
+      const { crypto: crypto4 } = globalThis;
+      if (crypto4?.randomUUID) {
+        uuid42 = crypto4.randomUUID.bind(crypto4);
+        return crypto4.randomUUID();
+      }
+      const u8 = new Uint8Array(1);
+      const randomByte = crypto4 ? () => crypto4.getRandomValues(u8)[0] : () => Math.random() * 255 & 255;
+      return "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (+c ^ randomByte() & 15 >> +c / 4).toString(16));
+    };
   }
 });
 
@@ -20555,6 +20743,533 @@ var init_sleep = __esm({
       }, ms);
       signal?.addEventListener("abort", onAbort, { once: true });
     });
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/internal/qs/formats.mjs
+var default_format, default_formatter, formatters, RFC1738;
+var init_formats = __esm({
+  "node_modules/@anthropic-ai/sdk/internal/qs/formats.mjs"() {
+    default_format = "RFC3986";
+    default_formatter = (v) => String(v);
+    formatters = {
+      RFC1738: (v) => String(v).replace(/%20/g, "+"),
+      RFC3986: default_formatter
+    };
+    RFC1738 = "RFC1738";
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/internal/qs/utils.mjs
+function is_buffer(obj) {
+  if (!obj || typeof obj !== "object") {
+    return false;
+  }
+  return !!(obj.constructor && obj.constructor.isBuffer && obj.constructor.isBuffer(obj));
+}
+function maybe_map(val, fn) {
+  if (isArray(val)) {
+    const mapped = [];
+    for (let i = 0; i < val.length; i += 1) {
+      mapped.push(fn(val[i]));
+    }
+    return mapped;
+  }
+  return fn(val);
+}
+var has, hex_table, limit, encode3;
+var init_utils = __esm({
+  "node_modules/@anthropic-ai/sdk/internal/qs/utils.mjs"() {
+    init_formats();
+    init_values();
+    has = (obj, key) => (has = Object.hasOwn ?? Function.prototype.call.bind(Object.prototype.hasOwnProperty), has(obj, key));
+    hex_table = /* @__PURE__ */ (() => {
+      const array2 = [];
+      for (let i = 0; i < 256; ++i) {
+        array2.push("%" + ((i < 16 ? "0" : "") + i.toString(16)).toUpperCase());
+      }
+      return array2;
+    })();
+    limit = 1024;
+    encode3 = (str, _defaultEncoder, charset, _kind, format) => {
+      if (str.length === 0) {
+        return str;
+      }
+      let string4 = str;
+      if (typeof str === "symbol") {
+        string4 = Symbol.prototype.toString.call(str);
+      } else if (typeof str !== "string") {
+        string4 = String(str);
+      }
+      if (charset === "iso-8859-1") {
+        return escape(string4).replace(/%u[0-9a-f]{4}/gi, function($0) {
+          return "%26%23" + parseInt($0.slice(2), 16) + "%3B";
+        });
+      }
+      let out = "";
+      for (let j = 0; j < string4.length; j += limit) {
+        const segment = string4.length >= limit ? string4.slice(j, j + limit) : string4;
+        const arr = [];
+        for (let i = 0; i < segment.length; ++i) {
+          let c = segment.charCodeAt(i);
+          if (c === 45 || // -
+          c === 46 || // .
+          c === 95 || // _
+          c === 126 || // ~
+          c >= 48 && c <= 57 || // 0-9
+          c >= 65 && c <= 90 || // a-z
+          c >= 97 && c <= 122 || // A-Z
+          format === RFC1738 && (c === 40 || c === 41)) {
+            arr[arr.length] = segment.charAt(i);
+            continue;
+          }
+          if (c < 128) {
+            arr[arr.length] = hex_table[c];
+            continue;
+          }
+          if (c < 2048) {
+            arr[arr.length] = hex_table[192 | c >> 6] + hex_table[128 | c & 63];
+            continue;
+          }
+          if (c < 55296 || c >= 57344) {
+            arr[arr.length] = hex_table[224 | c >> 12] + hex_table[128 | c >> 6 & 63] + hex_table[128 | c & 63];
+            continue;
+          }
+          i += 1;
+          c = 65536 + ((c & 1023) << 10 | segment.charCodeAt(i) & 1023);
+          arr[arr.length] = hex_table[240 | c >> 18] + hex_table[128 | c >> 12 & 63] + hex_table[128 | c >> 6 & 63] + hex_table[128 | c & 63];
+        }
+        out += arr.join("");
+      }
+      return out;
+    };
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/internal/qs/stringify.mjs
+function is_non_nullish_primitive(v) {
+  return typeof v === "string" || typeof v === "number" || typeof v === "boolean" || typeof v === "symbol" || typeof v === "bigint";
+}
+function inner_stringify(object2, prefix, generateArrayPrefix, commaRoundTrip, allowEmptyArrays, strictNullHandling, skipNulls, encodeDotInKeys, encoder, filter, sort, allowDots, serializeDate, format, formatter, encodeValuesOnly, charset, sideChannel) {
+  let obj = object2;
+  let tmp_sc = sideChannel;
+  let step = 0;
+  let find_flag = false;
+  while ((tmp_sc = tmp_sc.get(sentinel)) !== void 0 && !find_flag) {
+    const pos = tmp_sc.get(object2);
+    step += 1;
+    if (typeof pos !== "undefined") {
+      if (pos === step) {
+        throw new RangeError("Cyclic object value");
+      } else {
+        find_flag = true;
+      }
+    }
+    if (typeof tmp_sc.get(sentinel) === "undefined") {
+      step = 0;
+    }
+  }
+  if (typeof filter === "function") {
+    obj = filter(prefix, obj);
+  } else if (obj instanceof Date) {
+    obj = serializeDate?.(obj);
+  } else if (generateArrayPrefix === "comma" && isArray(obj)) {
+    obj = maybe_map(obj, function(value) {
+      if (value instanceof Date) {
+        return serializeDate?.(value);
+      }
+      return value;
+    });
+  }
+  if (obj === null) {
+    if (strictNullHandling) {
+      return encoder && !encodeValuesOnly ? (
+        // @ts-expect-error
+        encoder(prefix, defaults2.encoder, charset, "key", format)
+      ) : prefix;
+    }
+    obj = "";
+  }
+  if (is_non_nullish_primitive(obj) || is_buffer(obj)) {
+    if (encoder) {
+      const key_value = encodeValuesOnly ? prefix : encoder(prefix, defaults2.encoder, charset, "key", format);
+      return [
+        formatter?.(key_value) + "=" + // @ts-expect-error
+        formatter?.(encoder(obj, defaults2.encoder, charset, "value", format))
+      ];
+    }
+    return [formatter?.(prefix) + "=" + formatter?.(String(obj))];
+  }
+  const values = [];
+  if (typeof obj === "undefined") {
+    return values;
+  }
+  let obj_keys;
+  if (generateArrayPrefix === "comma" && isArray(obj)) {
+    if (encodeValuesOnly && encoder) {
+      obj = maybe_map(obj, encoder);
+    }
+    obj_keys = [{ value: obj.length > 0 ? obj.join(",") || null : void 0 }];
+  } else if (isArray(filter)) {
+    obj_keys = filter;
+  } else {
+    const keys = Object.keys(obj);
+    obj_keys = sort ? keys.sort(sort) : keys;
+  }
+  const encoded_prefix = encodeDotInKeys ? String(prefix).replace(/\./g, "%2E") : String(prefix);
+  const adjusted_prefix = commaRoundTrip && isArray(obj) && obj.length === 1 ? encoded_prefix + "[]" : encoded_prefix;
+  if (allowEmptyArrays && isArray(obj) && obj.length === 0) {
+    return adjusted_prefix + "[]";
+  }
+  for (let j = 0; j < obj_keys.length; ++j) {
+    const key = obj_keys[j];
+    const value = (
+      // @ts-ignore
+      typeof key === "object" && typeof key.value !== "undefined" ? key.value : obj[key]
+    );
+    if (skipNulls && value === null) {
+      continue;
+    }
+    const encoded_key = allowDots && encodeDotInKeys ? key.replace(/\./g, "%2E") : key;
+    const key_prefix = isArray(obj) ? typeof generateArrayPrefix === "function" ? generateArrayPrefix(adjusted_prefix, encoded_key) : adjusted_prefix : adjusted_prefix + (allowDots ? "." + encoded_key : "[" + encoded_key + "]");
+    sideChannel.set(object2, step);
+    const valueSideChannel = /* @__PURE__ */ new WeakMap();
+    valueSideChannel.set(sentinel, sideChannel);
+    push_to_array(values, inner_stringify(
+      value,
+      key_prefix,
+      generateArrayPrefix,
+      commaRoundTrip,
+      allowEmptyArrays,
+      strictNullHandling,
+      skipNulls,
+      encodeDotInKeys,
+      // @ts-ignore
+      generateArrayPrefix === "comma" && encodeValuesOnly && isArray(obj) ? null : encoder,
+      filter,
+      sort,
+      allowDots,
+      serializeDate,
+      format,
+      formatter,
+      encodeValuesOnly,
+      charset,
+      valueSideChannel
+    ));
+  }
+  return values;
+}
+function normalize_stringify_options(opts = defaults2) {
+  if (typeof opts.allowEmptyArrays !== "undefined" && typeof opts.allowEmptyArrays !== "boolean") {
+    throw new TypeError("`allowEmptyArrays` option can only be `true` or `false`, when provided");
+  }
+  if (typeof opts.encodeDotInKeys !== "undefined" && typeof opts.encodeDotInKeys !== "boolean") {
+    throw new TypeError("`encodeDotInKeys` option can only be `true` or `false`, when provided");
+  }
+  if (opts.encoder !== null && typeof opts.encoder !== "undefined" && typeof opts.encoder !== "function") {
+    throw new TypeError("Encoder has to be a function.");
+  }
+  const charset = opts.charset || defaults2.charset;
+  if (typeof opts.charset !== "undefined" && opts.charset !== "utf-8" && opts.charset !== "iso-8859-1") {
+    throw new TypeError("The charset option must be either utf-8, iso-8859-1, or undefined");
+  }
+  let format = default_format;
+  if (typeof opts.format !== "undefined") {
+    if (!has(formatters, opts.format)) {
+      throw new TypeError("Unknown format option provided.");
+    }
+    format = opts.format;
+  }
+  const formatter = formatters[format];
+  let filter = defaults2.filter;
+  if (typeof opts.filter === "function" || isArray(opts.filter)) {
+    filter = opts.filter;
+  }
+  let arrayFormat;
+  if (opts.arrayFormat && opts.arrayFormat in array_prefix_generators) {
+    arrayFormat = opts.arrayFormat;
+  } else if ("indices" in opts) {
+    arrayFormat = opts.indices ? "indices" : "repeat";
+  } else {
+    arrayFormat = defaults2.arrayFormat;
+  }
+  if ("commaRoundTrip" in opts && typeof opts.commaRoundTrip !== "boolean") {
+    throw new TypeError("`commaRoundTrip` must be a boolean, or absent");
+  }
+  const allowDots = typeof opts.allowDots === "undefined" ? !!opts.encodeDotInKeys === true ? true : defaults2.allowDots : !!opts.allowDots;
+  return {
+    addQueryPrefix: typeof opts.addQueryPrefix === "boolean" ? opts.addQueryPrefix : defaults2.addQueryPrefix,
+    // @ts-ignore
+    allowDots,
+    allowEmptyArrays: typeof opts.allowEmptyArrays === "boolean" ? !!opts.allowEmptyArrays : defaults2.allowEmptyArrays,
+    arrayFormat,
+    charset,
+    charsetSentinel: typeof opts.charsetSentinel === "boolean" ? opts.charsetSentinel : defaults2.charsetSentinel,
+    commaRoundTrip: !!opts.commaRoundTrip,
+    delimiter: typeof opts.delimiter === "undefined" ? defaults2.delimiter : opts.delimiter,
+    encode: typeof opts.encode === "boolean" ? opts.encode : defaults2.encode,
+    encodeDotInKeys: typeof opts.encodeDotInKeys === "boolean" ? opts.encodeDotInKeys : defaults2.encodeDotInKeys,
+    encoder: typeof opts.encoder === "function" ? opts.encoder : defaults2.encoder,
+    encodeValuesOnly: typeof opts.encodeValuesOnly === "boolean" ? opts.encodeValuesOnly : defaults2.encodeValuesOnly,
+    filter,
+    format,
+    formatter,
+    serializeDate: typeof opts.serializeDate === "function" ? opts.serializeDate : defaults2.serializeDate,
+    skipNulls: typeof opts.skipNulls === "boolean" ? opts.skipNulls : defaults2.skipNulls,
+    // @ts-ignore
+    sort: typeof opts.sort === "function" ? opts.sort : null,
+    strictNullHandling: typeof opts.strictNullHandling === "boolean" ? opts.strictNullHandling : defaults2.strictNullHandling
+  };
+}
+function stringify(object2, opts = {}) {
+  let obj = object2;
+  const options = normalize_stringify_options(opts);
+  let obj_keys;
+  let filter;
+  if (typeof options.filter === "function") {
+    filter = options.filter;
+    obj = filter("", obj);
+  } else if (isArray(options.filter)) {
+    filter = options.filter;
+    obj_keys = filter;
+  }
+  const keys = [];
+  if (typeof obj !== "object" || obj === null) {
+    return "";
+  }
+  const generateArrayPrefix = array_prefix_generators[options.arrayFormat];
+  const commaRoundTrip = generateArrayPrefix === "comma" && options.commaRoundTrip;
+  if (!obj_keys) {
+    obj_keys = Object.keys(obj);
+  }
+  if (options.sort) {
+    obj_keys.sort(options.sort);
+  }
+  const sideChannel = /* @__PURE__ */ new WeakMap();
+  for (let i = 0; i < obj_keys.length; ++i) {
+    const key = obj_keys[i];
+    if (options.skipNulls && obj[key] === null) {
+      continue;
+    }
+    push_to_array(keys, inner_stringify(
+      obj[key],
+      key,
+      // @ts-expect-error
+      generateArrayPrefix,
+      commaRoundTrip,
+      options.allowEmptyArrays,
+      options.strictNullHandling,
+      options.skipNulls,
+      options.encodeDotInKeys,
+      options.encode ? options.encoder : null,
+      options.filter,
+      options.sort,
+      options.allowDots,
+      options.serializeDate,
+      options.format,
+      options.formatter,
+      options.encodeValuesOnly,
+      options.charset,
+      sideChannel
+    ));
+  }
+  const joined = keys.join(options.delimiter);
+  let prefix = options.addQueryPrefix === true ? "?" : "";
+  if (options.charsetSentinel) {
+    if (options.charset === "iso-8859-1") {
+      prefix += "utf8=%26%2310003%3B&";
+    } else {
+      prefix += "utf8=%E2%9C%93&";
+    }
+  }
+  return joined.length > 0 ? prefix + joined : "";
+}
+var array_prefix_generators, push_to_array, toISOString, defaults2, sentinel;
+var init_stringify = __esm({
+  "node_modules/@anthropic-ai/sdk/internal/qs/stringify.mjs"() {
+    init_utils();
+    init_formats();
+    init_values();
+    array_prefix_generators = {
+      brackets(prefix) {
+        return String(prefix) + "[]";
+      },
+      comma: "comma",
+      indices(prefix, key) {
+        return String(prefix) + "[" + key + "]";
+      },
+      repeat(prefix) {
+        return String(prefix);
+      }
+    };
+    push_to_array = function(arr, value_or_array) {
+      Array.prototype.push.apply(arr, isArray(value_or_array) ? value_or_array : [value_or_array]);
+    };
+    defaults2 = {
+      addQueryPrefix: false,
+      allowDots: false,
+      allowEmptyArrays: false,
+      arrayFormat: "indices",
+      charset: "utf-8",
+      charsetSentinel: false,
+      delimiter: "&",
+      encode: true,
+      encodeDotInKeys: false,
+      encoder: encode3,
+      encodeValuesOnly: false,
+      format: default_format,
+      formatter: default_formatter,
+      /** @deprecated */
+      indices: false,
+      serializeDate(date5) {
+        return (toISOString ?? (toISOString = Function.prototype.call.bind(Date.prototype.toISOString)))(date5);
+      },
+      skipNulls: false,
+      strictNullHandling: false
+    };
+    sentinel = {};
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/internal/utils/query.mjs
+function stringifyQuery(query) {
+  return stringify(query, { arrayFormat: "brackets" });
+}
+var init_query = __esm({
+  "node_modules/@anthropic-ai/sdk/internal/utils/query.mjs"() {
+    init_stringify();
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/internal/utils.mjs
+var init_utils2 = __esm({
+  "node_modules/@anthropic-ai/sdk/internal/utils.mjs"() {
+    init_values();
+    init_base64();
+    init_env();
+    init_log();
+    init_uuid();
+    init_sleep();
+    init_query();
+  }
+});
+
+// node_modules/@anthropic-ai/sdk/lib/transform-json-schema.mjs
+function deepClone(obj) {
+  return JSON.parse(JSON.stringify(obj));
+}
+function isPrimitive(value) {
+  return value === null || typeof value !== "object";
+}
+function transformJSONSchema(jsonSchema) {
+  const workingCopy = deepClone(jsonSchema);
+  return _transformJSONSchema(workingCopy);
+}
+function _transformJSONSchema(jsonSchema) {
+  const strictSchema = {};
+  const defs = pop(jsonSchema, "$defs");
+  if (defs !== void 0) {
+    const strictDefs = {};
+    strictSchema["$defs"] = strictDefs;
+    for (const [name, defSchema] of Object.entries(defs)) {
+      strictDefs[name] = _transformJSONSchema(defSchema);
+    }
+  }
+  const ref = pop(jsonSchema, "$ref");
+  if (ref !== void 0) {
+    strictSchema["$ref"] = ref;
+    if (jsonSchema["description"] !== void 0) {
+      strictSchema["description"] = jsonSchema["description"];
+    }
+    return strictSchema;
+  }
+  const enumValues = jsonSchema["enum"];
+  if (Array.isArray(enumValues) && enumValues.length > 0 && enumValues.every(isPrimitive)) {
+    strictSchema["enum"] = pop(jsonSchema, "enum");
+  }
+  if (jsonSchema["const"] !== void 0 && isPrimitive(jsonSchema["const"])) {
+    strictSchema["const"] = pop(jsonSchema, "const");
+  }
+  const hasLiterals = "enum" in strictSchema || "const" in strictSchema;
+  const declaredType = pop(jsonSchema, "type");
+  const type = hasLiterals ? void 0 : declaredType;
+  const anyOf = pop(jsonSchema, "anyOf");
+  const oneOf = pop(jsonSchema, "oneOf");
+  const allOf = pop(jsonSchema, "allOf");
+  pop(jsonSchema, "$schema");
+  if (Array.isArray(anyOf)) {
+    strictSchema["anyOf"] = anyOf.map((variant) => _transformJSONSchema(variant));
+  } else if (Array.isArray(oneOf)) {
+    strictSchema["anyOf"] = oneOf.map((variant) => _transformJSONSchema(variant));
+  } else if (Array.isArray(allOf)) {
+    strictSchema["allOf"] = allOf.map((entry) => _transformJSONSchema(entry));
+  } else if (!hasLiterals) {
+    if (type === void 0) {
+      throw new Error("JSON schema must have a type defined if anyOf/oneOf/allOf/enum/const are not used");
+    }
+    strictSchema["type"] = type;
+  }
+  const description = pop(jsonSchema, "description");
+  if (description !== void 0) {
+    strictSchema["description"] = description;
+  }
+  const title = pop(jsonSchema, "title");
+  if (title !== void 0) {
+    strictSchema["title"] = title;
+  }
+  if (type === "object") {
+    const properties = pop(jsonSchema, "properties") || {};
+    strictSchema["properties"] = Object.fromEntries(Object.entries(properties).map(([key, propSchema]) => [
+      key,
+      _transformJSONSchema(propSchema)
+    ]));
+    pop(jsonSchema, "additionalProperties");
+    strictSchema["additionalProperties"] = false;
+    const required2 = pop(jsonSchema, "required");
+    if (required2 !== void 0) {
+      strictSchema["required"] = required2;
+    }
+  } else if (type === "string") {
+    const format = pop(jsonSchema, "format");
+    if (format !== void 0 && SUPPORTED_STRING_FORMATS.has(format)) {
+      strictSchema["format"] = format;
+    } else if (format !== void 0) {
+      jsonSchema["format"] = format;
+    }
+  } else if (type === "array") {
+    const items = pop(jsonSchema, "items");
+    if (items !== void 0) {
+      strictSchema["items"] = _transformJSONSchema(items);
+    }
+    const minItems = pop(jsonSchema, "minItems");
+    if (minItems !== void 0 && (minItems === 0 || minItems === 1)) {
+      strictSchema["minItems"] = minItems;
+    } else if (minItems !== void 0) {
+      jsonSchema["minItems"] = minItems;
+    }
+  }
+  if (Object.keys(jsonSchema).length > 0) {
+    const existingDescription = strictSchema["description"];
+    strictSchema["description"] = (existingDescription ? existingDescription + "\n\n" : "") + "{" + Object.entries(jsonSchema).map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join(", ") + "}";
+  }
+  return strictSchema;
+}
+var SUPPORTED_STRING_FORMATS;
+var init_transform_json_schema = __esm({
+  "node_modules/@anthropic-ai/sdk/lib/transform-json-schema.mjs"() {
+    init_utils2();
+    SUPPORTED_STRING_FORMATS = /* @__PURE__ */ new Set([
+      "date-time",
+      "time",
+      "date",
+      "duration",
+      "email",
+      "hostname",
+      "uri",
+      "ipv4",
+      "ipv6",
+      "uuid"
+    ]);
   }
 });
 
@@ -21126,7 +21841,7 @@ function createBaggage(entries = {}) {
   return new BaggageImpl(new Map(Object.entries(entries)));
 }
 var diag;
-var init_utils = __esm({
+var init_utils3 = __esm({
   "node_modules/@opentelemetry/api/dist/baggage/utils.mjs"() {
     init_diag();
     init_baggage_impl();
@@ -21742,7 +22457,7 @@ var init_propagation = __esm({
   "node_modules/@opentelemetry/api/dist/api/propagation.mjs"() {
     init_global_utils();
     init_diag();
-    init_utils();
+    init_utils3();
     init_TextMapPropagator();
     init_NoopTextMapPropagator();
     init_context_helpers();
@@ -21895,34 +22610,6 @@ var init_dist = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/utils/bytes.mjs
-function concatBytes(buffers) {
-  let length = 0;
-  for (const buffer of buffers) {
-    length += buffer.length;
-  }
-  const output2 = new Uint8Array(length);
-  let index = 0;
-  for (const buffer of buffers) {
-    output2.set(buffer, index);
-    index += buffer.length;
-  }
-  return output2;
-}
-function encodeUTF8(str) {
-  let encoder;
-  return (encodeUTF8_ ?? (encoder = new globalThis.TextEncoder(), encodeUTF8_ = encoder.encode.bind(encoder)))(str);
-}
-function decodeUTF8(bytes) {
-  let decoder;
-  return (decodeUTF8_ ?? (decoder = new globalThis.TextDecoder(), decodeUTF8_ = decoder.decode.bind(decoder)))(bytes);
-}
-var encodeUTF8_, decodeUTF8_;
-var init_bytes = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/utils/bytes.mjs"() {
-  }
-});
-
 // node_modules/@anthropic-ai/sdk/internal/decoders/line.mjs
 function findNewlineIndex(buffer, startIndex, hasCarriage) {
   const newline = 10;
@@ -21997,121 +22684,6 @@ var init_line = __esm({
       LineDecoder2.NEWLINE_REGEXP = /\r\n|[\n\r]/g;
       return LineDecoder2;
     })();
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/internal/utils/env.mjs
-var readEnv;
-var init_env = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/utils/env.mjs"() {
-    readEnv = (env) => {
-      if (typeof globalThis.process !== "undefined") {
-        return globalThis.process.env?.[env]?.trim() || void 0;
-      }
-      if (typeof globalThis.Deno !== "undefined") {
-        return globalThis.Deno.env?.get?.(env)?.trim() || void 0;
-      }
-      return void 0;
-    };
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/internal/utils/log.mjs
-function noop3() {
-}
-function makeLogFn(fnLevel, logger, logLevel) {
-  if (!logger || levelNumbers[fnLevel] > levelNumbers[logLevel]) {
-    return noop3;
-  } else {
-    return logger[fnLevel].bind(logger);
-  }
-}
-function filterLogger(logger, logLevel) {
-  const cachedLogger = cachedLoggers.get(logger);
-  if (cachedLogger && cachedLogger[0] === logLevel) {
-    return cachedLogger[1];
-  }
-  const levelLogger = {
-    error: makeLogFn("error", logger, logLevel),
-    warn: makeLogFn("warn", logger, logLevel),
-    info: makeLogFn("info", logger, logLevel),
-    debug: makeLogFn("debug", logger, logLevel)
-  };
-  cachedLoggers.set(logger, [logLevel, levelLogger]);
-  return levelLogger;
-}
-function loggerFor(client) {
-  const logger = client.logger;
-  const logLevel = client.logLevel ?? "off";
-  if (!logger) {
-    return noopLogger;
-  }
-  return filterLogger(logger, logLevel);
-}
-function defaultLogger() {
-  const envLevel = readEnv("ANTHROPIC_LOG");
-  if (!cachedDefaultLogger || envLevel !== lastEnvLevel) {
-    lastEnvLevel = envLevel;
-    cachedDefaultLogger = filterLogger(console, parseLogLevel(envLevel, "process.env['ANTHROPIC_LOG']", filterLogger(console, defaultLogLevel)) ?? defaultLogLevel);
-  }
-  return cachedDefaultLogger;
-}
-function debugLogRequestDetails(logger, message, details) {
-  if (logger.debug === noop3) {
-    return;
-  }
-  logger.debug(message, formatRequestDetails(details));
-}
-var defaultLogLevel, levelNumbers, parseLogLevel, noopLogger, cachedLoggers, lastEnvLevel, cachedDefaultLogger, formatRequestDetails;
-var init_log = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/utils/log.mjs"() {
-    init_values();
-    init_env();
-    defaultLogLevel = "warn";
-    levelNumbers = {
-      off: 0,
-      error: 200,
-      warn: 300,
-      info: 400,
-      debug: 500
-    };
-    parseLogLevel = (maybeLevel, sourceName, logger) => {
-      if (!maybeLevel) {
-        return void 0;
-      }
-      if (hasOwn(levelNumbers, maybeLevel)) {
-        return maybeLevel;
-      }
-      logger.warn(`${sourceName} was set to ${JSON.stringify(maybeLevel)}, expected one of ${JSON.stringify(Object.keys(levelNumbers))}`);
-      return void 0;
-    };
-    noopLogger = {
-      error: noop3,
-      warn: noop3,
-      info: noop3,
-      debug: noop3
-    };
-    cachedLoggers = /* @__PURE__ */ new WeakMap();
-    formatRequestDetails = (details) => {
-      if (details.options) {
-        details.options = { ...details.options };
-        delete details.options["headers"];
-        delete details.options["__span"];
-      }
-      if (details.headers) {
-        details.headers = Object.fromEntries((details.headers instanceof Headers ? [...details.headers] : Object.entries(details.headers)).map(([name, value]) => [
-          name,
-          name.toLowerCase() === "authorization" || name.toLowerCase() === "proxy-authorization" || name.toLowerCase() === "api-key" || name.toLowerCase() === "x-api-key" || name.toLowerCase() === "x-amz-security-token" || name.toLowerCase() === "cookie" || name.toLowerCase() === "set-cookie" ? "***" : value
-        ]));
-      }
-      if ("retryOfRequestLogID" in details) {
-        if (details.retryOfRequestLogID) {
-          details.retryOf = details.retryOfRequestLogID;
-        }
-        delete details.retryOfRequestLogID;
-      }
-      return details;
-    };
   }
 });
 
@@ -22927,401 +23499,6 @@ var init_tracing = __esm({
       ["anthropic.organization.id", "anthropic-organization-id"],
       ["anthropic.workspace.id", "anthropic-workspace-id"]
     ];
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/internal/qs/formats.mjs
-var default_format, default_formatter, formatters, RFC1738;
-var init_formats = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/qs/formats.mjs"() {
-    default_format = "RFC3986";
-    default_formatter = (v) => String(v);
-    formatters = {
-      RFC1738: (v) => String(v).replace(/%20/g, "+"),
-      RFC3986: default_formatter
-    };
-    RFC1738 = "RFC1738";
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/internal/qs/utils.mjs
-function is_buffer(obj) {
-  if (!obj || typeof obj !== "object") {
-    return false;
-  }
-  return !!(obj.constructor && obj.constructor.isBuffer && obj.constructor.isBuffer(obj));
-}
-function maybe_map(val, fn) {
-  if (isArray(val)) {
-    const mapped = [];
-    for (let i = 0; i < val.length; i += 1) {
-      mapped.push(fn(val[i]));
-    }
-    return mapped;
-  }
-  return fn(val);
-}
-var has, hex_table, limit, encode3;
-var init_utils2 = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/qs/utils.mjs"() {
-    init_formats();
-    init_values();
-    has = (obj, key) => (has = Object.hasOwn ?? Function.prototype.call.bind(Object.prototype.hasOwnProperty), has(obj, key));
-    hex_table = /* @__PURE__ */ (() => {
-      const array2 = [];
-      for (let i = 0; i < 256; ++i) {
-        array2.push("%" + ((i < 16 ? "0" : "") + i.toString(16)).toUpperCase());
-      }
-      return array2;
-    })();
-    limit = 1024;
-    encode3 = (str, _defaultEncoder, charset, _kind, format) => {
-      if (str.length === 0) {
-        return str;
-      }
-      let string4 = str;
-      if (typeof str === "symbol") {
-        string4 = Symbol.prototype.toString.call(str);
-      } else if (typeof str !== "string") {
-        string4 = String(str);
-      }
-      if (charset === "iso-8859-1") {
-        return escape(string4).replace(/%u[0-9a-f]{4}/gi, function($0) {
-          return "%26%23" + parseInt($0.slice(2), 16) + "%3B";
-        });
-      }
-      let out = "";
-      for (let j = 0; j < string4.length; j += limit) {
-        const segment = string4.length >= limit ? string4.slice(j, j + limit) : string4;
-        const arr = [];
-        for (let i = 0; i < segment.length; ++i) {
-          let c = segment.charCodeAt(i);
-          if (c === 45 || // -
-          c === 46 || // .
-          c === 95 || // _
-          c === 126 || // ~
-          c >= 48 && c <= 57 || // 0-9
-          c >= 65 && c <= 90 || // a-z
-          c >= 97 && c <= 122 || // A-Z
-          format === RFC1738 && (c === 40 || c === 41)) {
-            arr[arr.length] = segment.charAt(i);
-            continue;
-          }
-          if (c < 128) {
-            arr[arr.length] = hex_table[c];
-            continue;
-          }
-          if (c < 2048) {
-            arr[arr.length] = hex_table[192 | c >> 6] + hex_table[128 | c & 63];
-            continue;
-          }
-          if (c < 55296 || c >= 57344) {
-            arr[arr.length] = hex_table[224 | c >> 12] + hex_table[128 | c >> 6 & 63] + hex_table[128 | c & 63];
-            continue;
-          }
-          i += 1;
-          c = 65536 + ((c & 1023) << 10 | segment.charCodeAt(i) & 1023);
-          arr[arr.length] = hex_table[240 | c >> 18] + hex_table[128 | c >> 12 & 63] + hex_table[128 | c >> 6 & 63] + hex_table[128 | c & 63];
-        }
-        out += arr.join("");
-      }
-      return out;
-    };
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/internal/qs/stringify.mjs
-function is_non_nullish_primitive(v) {
-  return typeof v === "string" || typeof v === "number" || typeof v === "boolean" || typeof v === "symbol" || typeof v === "bigint";
-}
-function inner_stringify(object2, prefix, generateArrayPrefix, commaRoundTrip, allowEmptyArrays, strictNullHandling, skipNulls, encodeDotInKeys, encoder, filter, sort, allowDots, serializeDate, format, formatter, encodeValuesOnly, charset, sideChannel) {
-  let obj = object2;
-  let tmp_sc = sideChannel;
-  let step = 0;
-  let find_flag = false;
-  while ((tmp_sc = tmp_sc.get(sentinel)) !== void 0 && !find_flag) {
-    const pos = tmp_sc.get(object2);
-    step += 1;
-    if (typeof pos !== "undefined") {
-      if (pos === step) {
-        throw new RangeError("Cyclic object value");
-      } else {
-        find_flag = true;
-      }
-    }
-    if (typeof tmp_sc.get(sentinel) === "undefined") {
-      step = 0;
-    }
-  }
-  if (typeof filter === "function") {
-    obj = filter(prefix, obj);
-  } else if (obj instanceof Date) {
-    obj = serializeDate?.(obj);
-  } else if (generateArrayPrefix === "comma" && isArray(obj)) {
-    obj = maybe_map(obj, function(value) {
-      if (value instanceof Date) {
-        return serializeDate?.(value);
-      }
-      return value;
-    });
-  }
-  if (obj === null) {
-    if (strictNullHandling) {
-      return encoder && !encodeValuesOnly ? (
-        // @ts-expect-error
-        encoder(prefix, defaults2.encoder, charset, "key", format)
-      ) : prefix;
-    }
-    obj = "";
-  }
-  if (is_non_nullish_primitive(obj) || is_buffer(obj)) {
-    if (encoder) {
-      const key_value = encodeValuesOnly ? prefix : encoder(prefix, defaults2.encoder, charset, "key", format);
-      return [
-        formatter?.(key_value) + "=" + // @ts-expect-error
-        formatter?.(encoder(obj, defaults2.encoder, charset, "value", format))
-      ];
-    }
-    return [formatter?.(prefix) + "=" + formatter?.(String(obj))];
-  }
-  const values = [];
-  if (typeof obj === "undefined") {
-    return values;
-  }
-  let obj_keys;
-  if (generateArrayPrefix === "comma" && isArray(obj)) {
-    if (encodeValuesOnly && encoder) {
-      obj = maybe_map(obj, encoder);
-    }
-    obj_keys = [{ value: obj.length > 0 ? obj.join(",") || null : void 0 }];
-  } else if (isArray(filter)) {
-    obj_keys = filter;
-  } else {
-    const keys = Object.keys(obj);
-    obj_keys = sort ? keys.sort(sort) : keys;
-  }
-  const encoded_prefix = encodeDotInKeys ? String(prefix).replace(/\./g, "%2E") : String(prefix);
-  const adjusted_prefix = commaRoundTrip && isArray(obj) && obj.length === 1 ? encoded_prefix + "[]" : encoded_prefix;
-  if (allowEmptyArrays && isArray(obj) && obj.length === 0) {
-    return adjusted_prefix + "[]";
-  }
-  for (let j = 0; j < obj_keys.length; ++j) {
-    const key = obj_keys[j];
-    const value = (
-      // @ts-ignore
-      typeof key === "object" && typeof key.value !== "undefined" ? key.value : obj[key]
-    );
-    if (skipNulls && value === null) {
-      continue;
-    }
-    const encoded_key = allowDots && encodeDotInKeys ? key.replace(/\./g, "%2E") : key;
-    const key_prefix = isArray(obj) ? typeof generateArrayPrefix === "function" ? generateArrayPrefix(adjusted_prefix, encoded_key) : adjusted_prefix : adjusted_prefix + (allowDots ? "." + encoded_key : "[" + encoded_key + "]");
-    sideChannel.set(object2, step);
-    const valueSideChannel = /* @__PURE__ */ new WeakMap();
-    valueSideChannel.set(sentinel, sideChannel);
-    push_to_array(values, inner_stringify(
-      value,
-      key_prefix,
-      generateArrayPrefix,
-      commaRoundTrip,
-      allowEmptyArrays,
-      strictNullHandling,
-      skipNulls,
-      encodeDotInKeys,
-      // @ts-ignore
-      generateArrayPrefix === "comma" && encodeValuesOnly && isArray(obj) ? null : encoder,
-      filter,
-      sort,
-      allowDots,
-      serializeDate,
-      format,
-      formatter,
-      encodeValuesOnly,
-      charset,
-      valueSideChannel
-    ));
-  }
-  return values;
-}
-function normalize_stringify_options(opts = defaults2) {
-  if (typeof opts.allowEmptyArrays !== "undefined" && typeof opts.allowEmptyArrays !== "boolean") {
-    throw new TypeError("`allowEmptyArrays` option can only be `true` or `false`, when provided");
-  }
-  if (typeof opts.encodeDotInKeys !== "undefined" && typeof opts.encodeDotInKeys !== "boolean") {
-    throw new TypeError("`encodeDotInKeys` option can only be `true` or `false`, when provided");
-  }
-  if (opts.encoder !== null && typeof opts.encoder !== "undefined" && typeof opts.encoder !== "function") {
-    throw new TypeError("Encoder has to be a function.");
-  }
-  const charset = opts.charset || defaults2.charset;
-  if (typeof opts.charset !== "undefined" && opts.charset !== "utf-8" && opts.charset !== "iso-8859-1") {
-    throw new TypeError("The charset option must be either utf-8, iso-8859-1, or undefined");
-  }
-  let format = default_format;
-  if (typeof opts.format !== "undefined") {
-    if (!has(formatters, opts.format)) {
-      throw new TypeError("Unknown format option provided.");
-    }
-    format = opts.format;
-  }
-  const formatter = formatters[format];
-  let filter = defaults2.filter;
-  if (typeof opts.filter === "function" || isArray(opts.filter)) {
-    filter = opts.filter;
-  }
-  let arrayFormat;
-  if (opts.arrayFormat && opts.arrayFormat in array_prefix_generators) {
-    arrayFormat = opts.arrayFormat;
-  } else if ("indices" in opts) {
-    arrayFormat = opts.indices ? "indices" : "repeat";
-  } else {
-    arrayFormat = defaults2.arrayFormat;
-  }
-  if ("commaRoundTrip" in opts && typeof opts.commaRoundTrip !== "boolean") {
-    throw new TypeError("`commaRoundTrip` must be a boolean, or absent");
-  }
-  const allowDots = typeof opts.allowDots === "undefined" ? !!opts.encodeDotInKeys === true ? true : defaults2.allowDots : !!opts.allowDots;
-  return {
-    addQueryPrefix: typeof opts.addQueryPrefix === "boolean" ? opts.addQueryPrefix : defaults2.addQueryPrefix,
-    // @ts-ignore
-    allowDots,
-    allowEmptyArrays: typeof opts.allowEmptyArrays === "boolean" ? !!opts.allowEmptyArrays : defaults2.allowEmptyArrays,
-    arrayFormat,
-    charset,
-    charsetSentinel: typeof opts.charsetSentinel === "boolean" ? opts.charsetSentinel : defaults2.charsetSentinel,
-    commaRoundTrip: !!opts.commaRoundTrip,
-    delimiter: typeof opts.delimiter === "undefined" ? defaults2.delimiter : opts.delimiter,
-    encode: typeof opts.encode === "boolean" ? opts.encode : defaults2.encode,
-    encodeDotInKeys: typeof opts.encodeDotInKeys === "boolean" ? opts.encodeDotInKeys : defaults2.encodeDotInKeys,
-    encoder: typeof opts.encoder === "function" ? opts.encoder : defaults2.encoder,
-    encodeValuesOnly: typeof opts.encodeValuesOnly === "boolean" ? opts.encodeValuesOnly : defaults2.encodeValuesOnly,
-    filter,
-    format,
-    formatter,
-    serializeDate: typeof opts.serializeDate === "function" ? opts.serializeDate : defaults2.serializeDate,
-    skipNulls: typeof opts.skipNulls === "boolean" ? opts.skipNulls : defaults2.skipNulls,
-    // @ts-ignore
-    sort: typeof opts.sort === "function" ? opts.sort : null,
-    strictNullHandling: typeof opts.strictNullHandling === "boolean" ? opts.strictNullHandling : defaults2.strictNullHandling
-  };
-}
-function stringify(object2, opts = {}) {
-  let obj = object2;
-  const options = normalize_stringify_options(opts);
-  let obj_keys;
-  let filter;
-  if (typeof options.filter === "function") {
-    filter = options.filter;
-    obj = filter("", obj);
-  } else if (isArray(options.filter)) {
-    filter = options.filter;
-    obj_keys = filter;
-  }
-  const keys = [];
-  if (typeof obj !== "object" || obj === null) {
-    return "";
-  }
-  const generateArrayPrefix = array_prefix_generators[options.arrayFormat];
-  const commaRoundTrip = generateArrayPrefix === "comma" && options.commaRoundTrip;
-  if (!obj_keys) {
-    obj_keys = Object.keys(obj);
-  }
-  if (options.sort) {
-    obj_keys.sort(options.sort);
-  }
-  const sideChannel = /* @__PURE__ */ new WeakMap();
-  for (let i = 0; i < obj_keys.length; ++i) {
-    const key = obj_keys[i];
-    if (options.skipNulls && obj[key] === null) {
-      continue;
-    }
-    push_to_array(keys, inner_stringify(
-      obj[key],
-      key,
-      // @ts-expect-error
-      generateArrayPrefix,
-      commaRoundTrip,
-      options.allowEmptyArrays,
-      options.strictNullHandling,
-      options.skipNulls,
-      options.encodeDotInKeys,
-      options.encode ? options.encoder : null,
-      options.filter,
-      options.sort,
-      options.allowDots,
-      options.serializeDate,
-      options.format,
-      options.formatter,
-      options.encodeValuesOnly,
-      options.charset,
-      sideChannel
-    ));
-  }
-  const joined = keys.join(options.delimiter);
-  let prefix = options.addQueryPrefix === true ? "?" : "";
-  if (options.charsetSentinel) {
-    if (options.charset === "iso-8859-1") {
-      prefix += "utf8=%26%2310003%3B&";
-    } else {
-      prefix += "utf8=%E2%9C%93&";
-    }
-  }
-  return joined.length > 0 ? prefix + joined : "";
-}
-var array_prefix_generators, push_to_array, toISOString, defaults2, sentinel;
-var init_stringify = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/qs/stringify.mjs"() {
-    init_utils2();
-    init_formats();
-    init_values();
-    array_prefix_generators = {
-      brackets(prefix) {
-        return String(prefix) + "[]";
-      },
-      comma: "comma",
-      indices(prefix, key) {
-        return String(prefix) + "[" + key + "]";
-      },
-      repeat(prefix) {
-        return String(prefix);
-      }
-    };
-    push_to_array = function(arr, value_or_array) {
-      Array.prototype.push.apply(arr, isArray(value_or_array) ? value_or_array : [value_or_array]);
-    };
-    defaults2 = {
-      addQueryPrefix: false,
-      allowDots: false,
-      allowEmptyArrays: false,
-      arrayFormat: "indices",
-      charset: "utf-8",
-      charsetSentinel: false,
-      delimiter: "&",
-      encode: true,
-      encodeDotInKeys: false,
-      encoder: encode3,
-      encodeValuesOnly: false,
-      format: default_format,
-      formatter: default_formatter,
-      /** @deprecated */
-      indices: false,
-      serializeDate(date5) {
-        return (toISOString ?? (toISOString = Function.prototype.call.bind(Date.prototype.toISOString)))(date5);
-      },
-      skipNulls: false,
-      strictNullHandling: false
-    };
-    sentinel = {};
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/internal/utils/query.mjs
-function stringifyQuery(query) {
-  return stringify(query, { arrayFormat: "brackets" });
-}
-var init_query = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/utils/query.mjs"() {
-    init_stringify();
   }
 });
 
@@ -27265,23 +27442,6 @@ var init_compliance = __esm({
   }
 });
 
-// node_modules/@anthropic-ai/sdk/internal/utils/uuid.mjs
-var uuid42;
-var init_uuid = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/utils/uuid.mjs"() {
-    uuid42 = function() {
-      const { crypto: crypto4 } = globalThis;
-      if (crypto4?.randomUUID) {
-        uuid42 = crypto4.randomUUID.bind(crypto4);
-        return crypto4.randomUUID();
-      }
-      const u8 = new Uint8Array(1);
-      const randomByte = crypto4 ? () => crypto4.getRandomValues(u8)[0] : () => Math.random() * 255 & 255;
-      return "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (+c ^ randomByte() & 15 >> +c / 4).toString(16));
-    };
-  }
-});
-
 // node_modules/@anthropic-ai/sdk/internal/utils/abort.mjs
 function linkAbort(external, controller, afterMs) {
   let timer;
@@ -27380,29 +27540,6 @@ function checkJSON(body) {
 var init_check_json = __esm({
   "node_modules/@anthropic-ai/sdk/lib/internal/check-json.mjs"() {
     init_error();
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/internal/utils/base64.mjs
-var fromBase64;
-var init_base64 = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/utils/base64.mjs"() {
-    init_error();
-    fromBase64 = (str) => {
-      if (typeof globalThis.Buffer !== "undefined") {
-        const buf = globalThis.Buffer.from(str, "base64");
-        return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
-      }
-      if (typeof atob !== "undefined") {
-        const bstr = atob(str);
-        const buf = new Uint8Array(bstr.length);
-        for (let i = 0; i < bstr.length; i++) {
-          buf[i] = bstr.charCodeAt(i);
-        }
-        return buf;
-      }
-      throw new AnthropicError("Cannot decode base64 string; Expected `Buffer` or `atob` to be defined");
-    };
   }
 });
 
@@ -28724,19 +28861,6 @@ var init_sync_interval = __esm({
     init_error();
     DEFAULT_MEMORY_SYNC_INTERVAL_MS = 15e3;
     MIN_MEMORY_SYNC_INTERVAL_MS = 5e3;
-  }
-});
-
-// node_modules/@anthropic-ai/sdk/internal/utils.mjs
-var init_utils3 = __esm({
-  "node_modules/@anthropic-ai/sdk/internal/utils.mjs"() {
-    init_values();
-    init_base64();
-    init_env();
-    init_log();
-    init_uuid();
-    init_sleep();
-    init_query();
   }
 });
 
@@ -52193,7 +52317,7 @@ var init_credentials2 = __esm({
   "node_modules/@anthropic-ai/sdk/core/credentials.mjs"() {
     init_error();
     init_detect_platform();
-    init_utils3();
+    init_utils2();
     CREDENTIALS_FILE_VERSION = "1.0";
     PROFILE_NAME_PATTERN = /^[A-Za-z0-9_.-]+$/;
     loadConfigWithSource = async (profile) => {
@@ -78416,11 +78540,15 @@ var ActionInputsSchema = external_exports.object({
   anthropicApiKey: external_exports.string().min(1, "anthropic_api_key is required"),
   githubToken: external_exports.string().min(1, "github_token is required"),
   model: external_exports.string().min(1),
-  maxTokens: external_exports.number().int().positive().max(32768),
+  maxTokens: external_exports.number().int().positive().max(64e3),
   excludePatterns: external_exports.array(external_exports.string()),
   skipDrafts: external_exports.boolean(),
   maxFileSizeKb: external_exports.number().int().positive(),
-  maxDiffSizeKb: external_exports.number().int().positive()
+  maxDiffSizeKb: external_exports.number().int().positive(),
+  minSeverity: external_exports.enum(["critical", "high", "medium", "low", "info"]),
+  minConfidence: external_exports.number().min(0).max(1),
+  requestChanges: external_exports.boolean(),
+  effort: external_exports.enum(["none", "low", "medium", "high", "xhigh", "max"])
 });
 
 // src/github/context.ts
@@ -78476,17 +78604,73 @@ async function getPRDiff(octokit, owner, repo, baseSha, headSha) {
 
 // src/github/dedup.ts
 var MARKER_PREFIX = "<!-- ai-code-reviewer:";
+var MARKER_RE = /<!-- ai-code-reviewer: (\S+) -->/;
+var FINDING_RE = /\*\*\[(CRITICAL|HIGH|MEDIUM|LOW|INFO) \/ [^\]]+\]\*\* /;
+var PAST_SEVERITIES = /* @__PURE__ */ new Set(["CRITICAL", "HIGH", "MEDIUM"]);
+var MAX_REJECTED = 20;
 function buildReviewMarker(headSha) {
   return `${MARKER_PREFIX} ${headSha} -->`;
 }
-async function checkAlreadyReviewed(octokit, owner, repo, prNumber, headSha) {
-  const marker = buildReviewMarker(headSha);
-  const { data: reviews } = await octokit.rest.pulls.listReviews({
+async function getPriorReviews(octokit, owner, repo, prNumber) {
+  const reviews = await octokit.paginate(octokit.rest.pulls.listReviews, {
     owner,
     repo,
-    pull_number: prNumber
+    pull_number: prNumber,
+    per_page: 100
   });
-  return reviews.some((review) => review.body?.includes(marker) ?? false);
+  const reviewedShas = [];
+  const reviewIds = /* @__PURE__ */ new Set();
+  for (const review of reviews) {
+    const sha = review.body?.match(MARKER_RE)?.[1];
+    if (sha) {
+      reviewedShas.push(sha);
+      reviewIds.add(review.id);
+    }
+  }
+  return { reviewedShas, reviewIds };
+}
+function summarize(c) {
+  const m = c.body.match(FINDING_RE);
+  if (!m || m.index === void 0) return null;
+  const message = c.body.slice(m.index + m[0].length).split("\n> **Suggestion:**")[0].trim();
+  return {
+    severity: m[1],
+    text: `- [${m[1]}] ${c.path}:${c.line ?? c.original_line ?? "?"} \u2014 ${message}`
+  };
+}
+function formatPastFindings(comments, reviewIds) {
+  return comments.flatMap((c) => {
+    if (c.pull_request_review_id === null || !reviewIds.has(c.pull_request_review_id)) return [];
+    const s = summarize(c);
+    return s && PAST_SEVERITIES.has(s.severity) ? [s.text] : [];
+  });
+}
+function formatRejectedFindings(comments) {
+  return comments.flatMap((c) => {
+    const s = summarize(c);
+    const r = c.reactions;
+    return s && r && r["-1"] > r["+1"] ? [s.text] : [];
+  }).slice(0, MAX_REJECTED);
+}
+async function getPastFindings(octokit, owner, repo, prNumber, reviewIds) {
+  if (reviewIds.size === 0) return [];
+  const comments = await octokit.paginate(octokit.rest.pulls.listReviewComments, {
+    owner,
+    repo,
+    pull_number: prNumber,
+    per_page: 100
+  });
+  return formatPastFindings(comments, reviewIds);
+}
+async function getRejectedFindings(octokit, owner, repo) {
+  const { data } = await octokit.rest.pulls.listReviewCommentsForRepo({
+    owner,
+    repo,
+    sort: "updated",
+    direction: "desc",
+    per_page: 100
+  });
+  return formatRejectedFindings(data);
 }
 
 // src/review/filter.ts
@@ -78508,6 +78692,8 @@ var DEFAULT_EXCLUDE_PATTERNS = [
   "*.map",
   // Snapshot files
   "*.snap",
+  // GitHub Actions workflow files (this action should not review its own config)
+  ".github/**",
   // Common generated output directories
   "dist/**",
   "build/**",
@@ -78583,6 +78769,26 @@ function filterFiles(files, options) {
   return { files: result, excluded };
 }
 
+// node_modules/@anthropic-ai/sdk/helpers/beta/zod.mjs
+init_transform_json_schema();
+init_error();
+function betaZodOutputFormat(zodObject) {
+  const jsonSchema = transformJSONSchema(toJSONSchema(zodObject, { reused: "ref" }));
+  return {
+    type: "json_schema",
+    schema: {
+      ...jsonSchema
+    },
+    parse: (content) => {
+      const output2 = zodObject.safeParse(JSON.parse(content));
+      if (!output2.success) {
+        throw new AnthropicError(`Failed to parse structured output: ${output2.error.message} cause: ${output2.error.issues}`);
+      }
+      return output2.data;
+    }
+  };
+}
+
 // src/ai/client.ts
 init_sdk();
 function createClaudeClient(apiKey) {
@@ -78605,38 +78811,69 @@ Guidelines:
 - Only report real, actionable issues \u2014 not stylistic nitpicks or personal preferences
 - Be specific: reference the exact line and explain the problem clearly
 - Provide a concrete suggestion where possible
-- For line numbers, use the line number in the NEW version of the file (count from the +start in each @@ hunk header; context lines and added lines both count, removed lines do not)
+- Each diff line is prefixed with its line number in the NEW version of the file. Use that number for "line". Removed lines have no number; report issues on them at the nearest numbered line
+- Set "confidence" between 0 and 1: how sure you are this is a real problem, given only the code you can see. Use below 0.5 for guesses that depend on code outside the diff
 - If a file has no issues, do not include any findings for it
 - If there are no issues at all, return an empty findings array
 
-You MUST respond with ONLY a valid JSON object in this exact structure, with no additional text, explanation, or markdown:
-{
-  "findings": [
-    {
-      "file": "path/to/file.ts",
-      "line": 42,
-      "severity": "high",
-      "category": "bug",
-      "message": "Clear description of the issue",
-      "suggestion": "How to fix it"
-    }
-  ],
-  "summary": "Brief overall summary of the review (1-3 sentences)"
-}
+"summary": brief overall summary (1-2 sentences), followed by a markdown list of the key issues ranked from most to least severe. Format the list as:
+- \u{1F534} **[CRITICAL]** \u2026
+- \u{1F7E0} **[HIGH]** \u2026
+- \u{1F7E1} **[MEDIUM]** \u2026
+etc. Omit severity levels that have no issues.
 
 Severity values: critical, high, medium, low, info
 Category values: bug, security, performance, edge-case, error-handling, code-quality, regression`;
-function buildPrompt(files) {
+var SEVERITY_ORDER = ["critical", "high", "medium", "low", "info"];
+function severitiesAtLeast(min) {
+  return SEVERITY_ORDER.slice(0, SEVERITY_ORDER.indexOf(min) + 1);
+}
+function numberPatch(patch) {
+  let newLine = 0;
+  return patch.split("\n").map((line) => {
+    if (line.startsWith("@@")) {
+      const match = line.match(/@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+      if (match) newLine = parseInt(match[1], 10) - 1;
+      return line;
+    }
+    if (line.startsWith("-") || line.startsWith("\\")) return `      ${line}`;
+    newLine++;
+    return `${String(newLine).padStart(5)} ${line}`;
+  }).join("\n");
+}
+function buildPrompt(files, ctx = {}) {
+  const { pastFindings = [], rejectedFindings = [], minSeverity = "info" } = ctx;
   const fileSections = files.filter((f) => f.patch).map((f) => {
     const header = `### ${f.filename} (${f.status}, +${f.additions}/-${f.deletions})`;
     return `${header}
 \`\`\`diff
-${f.patch}
+${numberPatch(f.patch)}
 \`\`\``;
   }).join("\n\n");
-  return `Review the following pull request diff and return findings as described:
+  const parts = [];
+  if (rejectedFindings.length > 0) {
+    parts.push(
+      `Reviewers on this repository marked these past findings as wrong or not useful. Do not report similar issues:
+${rejectedFindings.join("\n")}`
+    );
+  }
+  if (pastFindings.length > 0) {
+    parts.push(
+      `These issues were already reported in earlier reviews of this PR. Do NOT report them again, even if still present. Only report one if the diff below tries to fix it and the fix is wrong or incomplete:
+${pastFindings.join("\n")}`
+    );
+  }
+  if (minSeverity !== "info") {
+    parts.push(
+      `Only report findings with severity ${severitiesAtLeast(minSeverity).join(", ")}. Skip anything less severe.`
+    );
+  }
+  parts.push(
+    `Review the following pull request diff and return findings as described:
 
-${fileSections}`;
+${fileSections}`
+  );
+  return parts.join("\n\n");
 }
 
 // src/review/chunker.ts
@@ -78694,7 +78931,8 @@ var ReviewFindingSchema = external_exports.object({
   severity: SeveritySchema,
   category: CategorySchema,
   message: external_exports.string(),
-  suggestion: external_exports.string().optional()
+  suggestion: external_exports.string().optional(),
+  confidence: external_exports.number()
 });
 var ReviewResultSchema = external_exports.object({
   findings: external_exports.array(ReviewFindingSchema),
@@ -78702,67 +78940,70 @@ var ReviewResultSchema = external_exports.object({
 });
 
 // src/ai/review.ts
-function parseClaudeResponse(raw) {
-  const cleaned = raw.replace(/^```(?:json)?\s*/m, "").replace(/\s*```\s*$/m, "").trim();
-  const json2 = JSON.parse(cleaned);
-  const strict = ReviewResultSchema.safeParse(json2);
-  if (strict.success) return strict.data;
-  const findings = [];
-  if (typeof json2 === "object" && json2 !== null && "findings" in json2 && Array.isArray(json2.findings)) {
-    for (const item of json2.findings) {
-      const result = ReviewFindingSchema.safeParse(item);
-      if (result.success) findings.push(result.data);
-    }
-  }
-  const summary2 = typeof json2 === "object" && json2 !== null && "summary" in json2 && typeof json2.summary === "string" ? json2.summary : "Review completed.";
-  return { findings, summary: summary2 };
+var FALLBACK_MODELS = /^claude-(fable-5|opus-5|sonnet-5-5)/;
+function filterFindings(result, inputs) {
+  const allowed = new Set(severitiesAtLeast(inputs.minSeverity));
+  return {
+    ...result,
+    findings: result.findings.filter(
+      (f) => allowed.has(f.severity) && f.confidence >= inputs.minConfidence
+    )
+  };
 }
-async function runReview(files, inputs) {
+async function runReview(files, inputs, ctx = {}) {
   const client = createClaudeClient(inputs.anthropicApiKey);
   const chunks = chunkFiles(files);
   if (chunks.length === 0) {
     return { findings: [], summary: "No files to review." };
   }
-  const allFindings = [];
-  const summaries = [];
-  for (let i = 0; i < chunks.length; i++) {
-    const chunk = chunks[i];
-    const isMultiChunk = chunks.length > 1;
-    const label = isMultiChunk ? ` (part ${i + 1}/${chunks.length})` : "";
-    if (isMultiChunk) {
-      info(`Requesting Claude review (chunk ${i + 1}/${chunks.length})\u2026`);
-    }
-    const response = await client.messages.create({
-      model: inputs.model,
-      max_tokens: inputs.maxTokens,
-      system: SYSTEM_PROMPT,
-      messages: [{ role: "user", content: buildPrompt(chunk) }]
-    });
-    const textBlock = response.content.find((b) => b.type === "text");
-    if (!textBlock || textBlock.type !== "text") {
-      throw new Error(`Claude returned no text content${label}`);
-    }
-    let result;
-    try {
-      result = parseClaudeResponse(textBlock.text);
-    } catch (err) {
-      const preview = textBlock.text.slice(0, 300);
-      throw new Error(
-        `Failed to parse Claude response${label}: ${err instanceof Error ? err.message : String(err)}
-
-Response preview:
-${preview}`
-      );
-    }
-    allFindings.push(...result.findings);
-    summaries.push(
-      isMultiChunk ? `[Part ${i + 1}/${chunks.length}] ${result.summary}` : result.summary
-    );
-  }
-  return {
-    findings: allFindings,
-    summary: summaries.join("\n\n")
+  const model = inputs.model;
+  info(`Using model: ${model}`);
+  const fallback = FALLBACK_MODELS.test(model) ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" } : {};
+  const isMultiChunk = chunks.length > 1;
+  const results = await Promise.all(
+    chunks.map(async (chunk, i) => {
+      const label = isMultiChunk ? ` (part ${i + 1}/${chunks.length})` : "";
+      const response = await client.beta.messages.parse({
+        model,
+        max_tokens: inputs.maxTokens,
+        system: SYSTEM_PROMPT,
+        messages: [
+          {
+            role: "user",
+            content: buildPrompt(chunk, { ...ctx, minSeverity: inputs.minSeverity })
+          }
+        ],
+        output_config: {
+          format: betaZodOutputFormat(ReviewResultSchema),
+          // Older models (e.g. Sonnet 4.5) reject effort; effort: none omits it.
+          ...inputs.effort !== "none" ? { effort: inputs.effort } : {}
+        },
+        ...fallback
+      });
+      if (response.stop_reason === "refusal") {
+        throw new Error(
+          `Claude declined to review${label}: ${response.stop_details?.explanation ?? "no details"}`
+        );
+      }
+      if (response.stop_reason === "max_tokens") {
+        throw new Error(`Claude hit max_tokens (${inputs.maxTokens})${label}. Raise max_tokens.`);
+      }
+      if (!response.parsed_output) {
+        throw new Error(`Claude returned no parseable review${label}`);
+      }
+      return { result: response.parsed_output, label };
+    })
+  );
+  const merged = {
+    findings: results.flatMap((r) => r.result.findings),
+    summary: results.map((r, i) => isMultiChunk ? `[Part ${i + 1}/${chunks.length}] ${r.result.summary}` : r.result.summary).join("\n\n")
   };
+  const kept = filterFindings(merged, inputs);
+  const dropped = merged.findings.length - kept.findings.length;
+  if (dropped > 0) {
+    info(`Dropped ${dropped} finding(s) below min_severity/min_confidence.`);
+  }
+  return kept;
 }
 
 // src/github/comments.ts
@@ -78775,7 +79016,7 @@ function getCommentableLines(patch) {
       if (match) {
         newLine = parseInt(match[1], 10) - 1;
       }
-    } else if (line.startsWith("-")) {
+    } else if (line.startsWith("-") || line.startsWith("\\")) {
     } else if (line.startsWith("+")) {
       newLine++;
       lines.add(newLine);
@@ -78786,8 +79027,19 @@ function getCommentableLines(patch) {
   }
   return lines;
 }
+var SEVERITY_CIRCLE = {
+  critical: "\u{1F534}",
+  high: "\u{1F7E0}",
+  medium: "\u{1F7E1}",
+  low: "\u{1F7E2}",
+  info: "\u26AB"
+};
+function severityCircle(severity) {
+  return SEVERITY_CIRCLE[severity] ?? "\u26AB";
+}
 function formatFindingComment(finding) {
-  const badge = `**[${finding.severity.toUpperCase()} / ${finding.category}]**`;
+  const circle = severityCircle(finding.severity);
+  const badge = `${circle} **[${finding.severity.toUpperCase()} / ${finding.category}]**`;
   const lines = [`${badge} ${finding.message}`];
   if (finding.suggestion) {
     lines.push(`
@@ -78806,7 +79058,7 @@ ${summary2}`);
       "\n_The following findings could not be placed as inline comments:_\n"
     );
     for (const f of overflow) {
-      const badge = `**[${f.severity.toUpperCase()}]**`;
+      const badge = `${severityCircle(f.severity)} **[${f.severity.toUpperCase()}]**`;
       const location = `\`${f.file}:${f.line}\``;
       parts.push(`
 - ${badge} ${location} \u2014 ${f.message}`);
@@ -78821,7 +79073,7 @@ ${summary2}`);
 ${buildReviewMarker(headSha)}`);
   return parts.join("");
 }
-async function publishReview(octokit, owner, repo, prNumber, headSha, reviewResult, diffFiles) {
+async function publishReview(octokit, owner, repo, prNumber, headSha, reviewResult, diffFiles, requestChanges = false) {
   const commentableMap = /* @__PURE__ */ new Map();
   for (const file2 of diffFiles) {
     if (file2.patch) {
@@ -78843,7 +79095,7 @@ async function publishReview(octokit, owner, repo, prNumber, headSha, reviewResu
       overflowFindings.push(finding);
     }
   }
-  const event = reviewResult.findings.some(
+  const event = requestChanges && reviewResult.findings.some(
     (f) => f.severity === "critical" || f.severity === "high"
   ) ? "REQUEST_CHANGES" : "COMMENT";
   info(
@@ -78872,12 +79124,16 @@ function parseInputs() {
   return ActionInputsSchema.parse({
     anthropicApiKey: getInput("anthropic_api_key", { required: true }),
     githubToken: getInput("github_token", { required: true }),
-    model: getInput("model") || "claude-sonnet-4-5",
-    maxTokens: Number(getInput("max_tokens") || "4096"),
+    model: getInput("model") || "claude-sonnet-5-5",
+    maxTokens: Number(getInput("max_tokens") || "16000"),
     excludePatterns: getMultilineInput("exclude_patterns").filter(Boolean),
     skipDrafts: getInput("skip_drafts") !== "false",
     maxFileSizeKb: Number(getInput("max_file_size_kb") || "500"),
-    maxDiffSizeKb: Number(getInput("max_diff_size_kb") || "2000")
+    maxDiffSizeKb: Number(getInput("max_diff_size_kb") || "2000"),
+    minSeverity: getInput("min_severity") || "medium",
+    minConfidence: Number(getInput("min_confidence") || "0.65"),
+    requestChanges: getInput("request_changes") === "true",
+    effort: getInput("effort") || "medium"
   });
 }
 async function main() {
@@ -78906,26 +79162,45 @@ async function main() {
     return;
   }
   const octokit = getOctokit(inputs.githubToken);
+  let prior = { reviewedShas: [], reviewIds: /* @__PURE__ */ new Set() };
+  let pastFindings = [];
   try {
-    const alreadyReviewed = await checkAlreadyReviewed(
+    prior = await getPriorReviews(
+      octokit,
+      prContext.owner,
+      prContext.repo,
+      prContext.prNumber
+    );
+    pastFindings = await getPastFindings(
       octokit,
       prContext.owner,
       prContext.repo,
       prContext.prNumber,
-      prContext.headSha
+      prior.reviewIds
     );
-    if (alreadyReviewed) {
-      info(
-        `Commit ${prContext.headSha.slice(0, 7)} has already been reviewed. Skipping.`
-      );
-      setOutput("review_posted", "false");
-      setOutput("findings_count", "0");
-      return;
-    }
   } catch (err) {
     warning(
       `Could not check for existing reviews: ${err instanceof Error ? err.message : String(err)}. Proceeding.`
     );
+  }
+  let rejectedFindings = [];
+  try {
+    rejectedFindings = await getRejectedFindings(octokit, prContext.owner, prContext.repo);
+    if (rejectedFindings.length > 0) {
+      info(`Passing ${rejectedFindings.length} downvoted past finding(s) to the reviewer.`);
+    }
+  } catch (err) {
+    warning(
+      `Could not read reviewer feedback: ${err instanceof Error ? err.message : String(err)}. Proceeding.`
+    );
+  }
+  if (prior.reviewedShas.includes(prContext.headSha)) {
+    info(
+      `Commit ${prContext.headSha.slice(0, 7)} has already been reviewed. Skipping.`
+    );
+    setOutput("review_posted", "false");
+    setOutput("findings_count", "0");
+    return;
   }
   const files = await getPRDiff(
     octokit,
@@ -78935,7 +79210,25 @@ async function main() {
     prContext.headSha
   );
   info(`Fetched ${files.length} changed file(s).`);
-  const { files: filtered, excluded } = filterFiles(files, {
+  let toReview = files;
+  const lastSha = prior.reviewedShas.at(-1);
+  if (lastSha) {
+    try {
+      const prFiles = new Set(files.map((f) => f.filename));
+      toReview = (await getPRDiff(octokit, prContext.owner, prContext.repo, lastSha, prContext.headSha)).filter((f) => prFiles.has(f.filename));
+      info(
+        `Incremental review: ${toReview.length} file(s) changed since ${lastSha.slice(0, 7)}.`
+      );
+    } catch (err) {
+      warning(
+        `Could not diff against last reviewed commit ${lastSha.slice(0, 7)}: ${err instanceof Error ? err.message : String(err)}. Reviewing full PR.`
+      );
+    }
+  }
+  if (pastFindings.length > 0) {
+    info(`Passing ${pastFindings.length} past critical/high/medium finding(s) to the reviewer.`);
+  }
+  const { files: filtered, excluded } = filterFiles(toReview, {
     excludePatterns: inputs.excludePatterns,
     maxFileSizeKb: inputs.maxFileSizeKb,
     maxDiffSizeKb: inputs.maxDiffSizeKb
@@ -78952,12 +79245,17 @@ async function main() {
     setOutput("findings_count", "0");
     return;
   }
+  if (filtered.every((f) => /\.(md|mdx|txt|rst)$/i.test(f.filename))) {
+    info("Only documentation changed. Skipping review.");
+    setOutput("review_posted", "false");
+    setOutput("findings_count", "0");
+    return;
+  }
   info(`${filtered.length} file(s) queued for review:`);
   for (const f of filtered) {
     info(`  ${f.filename} (+${f.additions}/-${f.deletions})`);
   }
-  info(`Running AI review with model: ${inputs.model}`);
-  const reviewResult = await runReview(filtered, inputs);
+  const reviewResult = await runReview(filtered, inputs, { pastFindings, rejectedFindings });
   info(
     `Review complete: ${reviewResult.findings.length} finding(s).`
   );
@@ -78975,7 +79273,8 @@ async function main() {
     prContext.prNumber,
     prContext.headSha,
     reviewResult,
-    filtered
+    files,
+    inputs.requestChanges
   );
   info("Review published.");
   setOutput("review_posted", "true");

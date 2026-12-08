@@ -1,71 +1,44 @@
 import * as core from "@actions/core";
+import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { createClaudeClient } from "./client.js";
-import { buildPrompt, SYSTEM_PROMPT } from "../review/prompt.js";
-import { chunkFiles } from "../review/chunker.js";
 import {
-  ReviewResultSchema,
-  ReviewFindingSchema,
-  type ReviewFinding,
-  type ReviewResult,
-} from "../types/review.js";
+  buildPrompt,
+  severitiesAtLeast,
+  SYSTEM_PROMPT,
+  type PromptContext,
+} from "../review/prompt.js";
+import { chunkFiles } from "../review/chunker.js";
+import { ReviewResultSchema, type ReviewResult } from "../types/review.js";
 import type { DiffFile } from "../types/github.js";
 import type { ActionInputs } from "../types/inputs.js";
 
-/**
- * Parse and validate the raw text returned by Claude.
- *
- * Claude is instructed to return bare JSON, but may occasionally wrap it in
- * a markdown code fence. We strip the fence before parsing.
- *
- * If the top-level structure is invalid we attempt to salvage individual
- * findings that do parse correctly, so a single malformed entry doesn't
- * discard the whole review.
- */
-function parseClaudeResponse(raw: string): ReviewResult {
-  const cleaned = raw
-    .replace(/^```(?:json)?\s*/m, "")
-    .replace(/\s*```\s*$/m, "")
-    .trim();
+// Models that accept server-side refusal fallbacks (fallbacks: "default").
+const FALLBACK_MODELS = /^claude-(fable-5|opus-5|sonnet-5-5)/;
 
-  const json: unknown = JSON.parse(cleaned);
-
-  const strict = ReviewResultSchema.safeParse(json);
-  if (strict.success) return strict.data;
-
-  // Salvage mode: parse findings individually
-  const findings: ReviewFinding[] = [];
-  if (
-    typeof json === "object" &&
-    json !== null &&
-    "findings" in json &&
-    Array.isArray((json as { findings: unknown }).findings)
-  ) {
-    for (const item of (json as { findings: unknown[] }).findings) {
-      const result = ReviewFindingSchema.safeParse(item);
-      if (result.success) findings.push(result.data);
-    }
-  }
-
-  const summary =
-    typeof json === "object" &&
-    json !== null &&
-    "summary" in json &&
-    typeof (json as { summary: unknown }).summary === "string"
-      ? (json as { summary: string }).summary
-      : "Review completed.";
-
-  return { findings, summary };
+/** Drop findings below the severity floor or confidence threshold. */
+export function filterFindings(
+  result: ReviewResult,
+  inputs: Pick<ActionInputs, "minSeverity" | "minConfidence">
+): ReviewResult {
+  const allowed = new Set(severitiesAtLeast(inputs.minSeverity));
+  return {
+    ...result,
+    findings: result.findings.filter(
+      (f) => allowed.has(f.severity) && f.confidence >= inputs.minConfidence
+    ),
+  };
 }
 
 /**
  * Run the AI review for a set of filtered diff files.
  *
- * Large diffs are automatically split into chunks and reviewed in separate
- * Claude calls. Findings and summaries are merged before returning.
+ * Large diffs are split into chunks reviewed in parallel Claude calls.
+ * Findings and summaries are merged before returning.
  */
 export async function runReview(
   files: DiffFile[],
-  inputs: ActionInputs
+  inputs: ActionInputs,
+  ctx: Omit<PromptContext, "minSeverity"> = {}
 ): Promise<ReviewResult> {
   const client = createClaudeClient(inputs.anthropicApiKey);
   const chunks = chunkFiles(files);
@@ -74,48 +47,59 @@ export async function runReview(
     return { findings: [], summary: "No files to review." };
   }
 
-  const allFindings: ReviewFinding[] = [];
-  const summaries: string[] = [];
+  const model = inputs.model;
+  core.info(`Using model: ${model}`);
+  const fallback = FALLBACK_MODELS.test(model)
+    ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }
+    : {};
 
-  for (let i = 0; i < chunks.length; i++) {
-    const chunk = chunks[i]!;
-    const isMultiChunk = chunks.length > 1;
-    const label = isMultiChunk ? ` (part ${i + 1}/${chunks.length})` : "";
+  const isMultiChunk = chunks.length > 1;
+  const results = await Promise.all(
+    chunks.map(async (chunk, i) => {
+      const label = isMultiChunk ? ` (part ${i + 1}/${chunks.length})` : "";
+      const response = await client.beta.messages.parse({
+        model,
+        max_tokens: inputs.maxTokens,
+        system: SYSTEM_PROMPT,
+        messages: [
+          {
+            role: "user",
+            content: buildPrompt(chunk, { ...ctx, minSeverity: inputs.minSeverity }),
+          },
+        ],
+        output_config: {
+          format: betaZodOutputFormat(ReviewResultSchema),
+          // Older models (e.g. Sonnet 4.5) reject effort; effort: none omits it.
+          ...(inputs.effort !== "none" ? { effort: inputs.effort } : {}),
+        },
+        ...fallback,
+      });
 
-    if (isMultiChunk) {
-      core.info(`Requesting Claude review (chunk ${i + 1}/${chunks.length})…`);
-    }
+      if (response.stop_reason === "refusal") {
+        throw new Error(
+          `Claude declined to review${label}: ${response.stop_details?.explanation ?? "no details"}`
+        );
+      }
+      if (response.stop_reason === "max_tokens") {
+        throw new Error(`Claude hit max_tokens (${inputs.maxTokens})${label}. Raise max_tokens.`);
+      }
+      if (!response.parsed_output) {
+        throw new Error(`Claude returned no parseable review${label}`);
+      }
+      return { result: response.parsed_output, label };
+    })
+  );
 
-    const response = await client.messages.create({
-      model: inputs.model,
-      max_tokens: inputs.maxTokens,
-      system: SYSTEM_PROMPT,
-      messages: [{ role: "user", content: buildPrompt(chunk) }],
-    });
-
-    const textBlock = response.content.find((b) => b.type === "text");
-    if (!textBlock || textBlock.type !== "text") {
-      throw new Error(`Claude returned no text content${label}`);
-    }
-
-    let result: ReviewResult;
-    try {
-      result = parseClaudeResponse(textBlock.text);
-    } catch (err) {
-      const preview = textBlock.text.slice(0, 300);
-      throw new Error(
-        `Failed to parse Claude response${label}: ${err instanceof Error ? err.message : String(err)}\n\nResponse preview:\n${preview}`
-      );
-    }
-
-    allFindings.push(...result.findings);
-    summaries.push(
-      isMultiChunk ? `[Part ${i + 1}/${chunks.length}] ${result.summary}` : result.summary
-    );
-  }
-
-  return {
-    findings: allFindings,
-    summary: summaries.join("\n\n"),
+  const merged: ReviewResult = {
+    findings: results.flatMap((r) => r.result.findings),
+    summary: results
+      .map((r, i) => (isMultiChunk ? `[Part ${i + 1}/${chunks.length}] ${r.result.summary}` : r.result.summary))
+      .join("\n\n"),
   };
+  const kept = filterFindings(merged, inputs);
+  const dropped = merged.findings.length - kept.findings.length;
+  if (dropped > 0) {
+    core.info(`Dropped ${dropped} finding(s) below min_severity/min_confidence.`);
+  }
+  return kept;
 }

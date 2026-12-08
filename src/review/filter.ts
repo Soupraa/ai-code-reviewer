@@ -20,6 +20,8 @@ const DEFAULT_EXCLUDE_PATTERNS: string[] = [
   "*.map",
   // Snapshot files
   "*.snap",
+  // GitHub Actions workflow files (this action should not review its own config)
+  ".github/**",
   // Common generated output directories
   "dist/**",
   "build/**",
