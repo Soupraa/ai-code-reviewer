@@ -41,7 +41,7 @@ jobs:
       contents: read
       pull-requests: write
     steps:
-      - uses: Soupraa/ai-code-reviewer@v1
+      - uses: Soupraa/ai-code-reviewer@v2
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
@@ -78,7 +78,7 @@ All inputs are optional except `anthropic_api_key` and `github_token`.
 ### Advanced example
 
 ```yaml
-- uses: Soupraa/ai-code-reviewer@v1
+- uses: Soupraa/ai-code-reviewer@v2
   with:
     anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
     github_token: ${{ secrets.GITHUB_TOKEN }}
