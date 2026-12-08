@@ -24,8 +24,8 @@ export function getCommentableLines(patch: string): Set<number> {
       if (match) {
         newLine = parseInt(match[1], 10) - 1;
       }
-    } else if (line.startsWith("-")) {
-      // Deleted line — not present in new file
+    } else if (line.startsWith("-") || line.startsWith("\\")) {
+      // Deleted line or "\ No newline at end of file" marker — not in new file
     } else if (line.startsWith("+")) {
       newLine++;
       lines.add(newLine);
@@ -39,8 +39,21 @@ export function getCommentableLines(patch: string): Set<number> {
   return lines;
 }
 
+const SEVERITY_CIRCLE: Record<string, string> = {
+  critical: "🔴",
+  high: "🟠",
+  medium: "🟡",
+  low: "🟢",
+  info: "⚫",
+};
+
+function severityCircle(severity: string): string {
+  return SEVERITY_CIRCLE[severity] ?? "⚫";
+}
+
 function formatFindingComment(finding: ReviewFinding): string {
-  const badge = `**[${finding.severity.toUpperCase()} / ${finding.category}]**`;
+  const circle = severityCircle(finding.severity);
+  const badge = `${circle} **[${finding.severity.toUpperCase()} / ${finding.category}]**`;
   const lines = [`${badge} ${finding.message}`];
   if (finding.suggestion) {
     lines.push(`\n> **Suggestion:** ${finding.suggestion}`);
@@ -62,7 +75,7 @@ function buildReviewBody(
       "\n_The following findings could not be placed as inline comments:_\n"
     );
     for (const f of overflow) {
-      const badge = `**[${f.severity.toUpperCase()}]**`;
+      const badge = `${severityCircle(f.severity)} **[${f.severity.toUpperCase()}]**`;
       const location = `\`${f.file}:${f.line}\``;
       parts.push(`\n- ${badge} ${location} — ${f.message}`);
       if (f.suggestion) {
@@ -90,7 +103,8 @@ export async function publishReview(
   prNumber: number,
   headSha: string,
   reviewResult: ReviewResult,
-  diffFiles: DiffFile[]
+  diffFiles: DiffFile[],
+  requestChanges = false
 ): Promise<void> {
   // Build filename → commentable line numbers map
   const commentableMap = new Map<string, Set<number>>();
@@ -125,6 +139,7 @@ export async function publishReview(
   }
 
   const event =
+    requestChanges &&
     reviewResult.findings.some(
       (f) => f.severity === "critical" || f.severity === "high"
     )

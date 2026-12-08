@@ -25,6 +25,7 @@ export const ReviewFindingSchema = z.object({
   category: CategorySchema,
   message: z.string(),
   suggestion: z.string().optional(),
+  confidence: z.number(),
 });
 
 export const ReviewResultSchema = z.object({

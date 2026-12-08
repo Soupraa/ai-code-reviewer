@@ -5,7 +5,12 @@ import { z } from "zod";
 import { ActionInputsSchema, type ActionInputs } from "./types/inputs.js";
 import { getPRContext } from "./github/context.js";
 import { getPRDiff } from "./github/diff.js";
-import { checkAlreadyReviewed } from "./github/dedup.js";
+import {
+  getPastFindings,
+  getPriorReviews,
+  getRejectedFindings,
+  type PriorReviews,
+} from "./github/dedup.js";
 import { filterFiles } from "./review/filter.js";
 import { runReview } from "./ai/review.js";
 import { publishReview } from "./github/comments.js";
@@ -18,12 +23,16 @@ function parseInputs(): ActionInputs {
   return ActionInputsSchema.parse({
     anthropicApiKey: core.getInput("anthropic_api_key", { required: true }),
     githubToken: core.getInput("github_token", { required: true }),
-    model: core.getInput("model") || "claude-sonnet-4-5",
-    maxTokens: Number(core.getInput("max_tokens") || "4096"),
+    model: core.getInput("model") || "claude-sonnet-5-5",
+    maxTokens: Number(core.getInput("max_tokens") || "16000"),
     excludePatterns: core.getMultilineInput("exclude_patterns").filter(Boolean),
     skipDrafts: core.getInput("skip_drafts") !== "false",
     maxFileSizeKb: Number(core.getInput("max_file_size_kb") || "500"),
     maxDiffSizeKb: Number(core.getInput("max_diff_size_kb") || "2000"),
+    minSeverity: core.getInput("min_severity") || "medium",
+    minConfidence: Number(core.getInput("min_confidence") || "0.65"),
+    requestChanges: core.getInput("request_changes") === "true",
+    effort: core.getInput("effort") || "medium",
   });
 }
 
@@ -59,30 +68,52 @@ async function main() {
 
   const octokit = github.getOctokit(inputs.githubToken);
 
-  // Skip if this exact commit has already been reviewed
+  // Look up earlier reviews by this action: skip if this commit was reviewed,
+  // otherwise review only what changed since the last reviewed commit.
+  let prior: PriorReviews = { reviewedShas: [], reviewIds: new Set() };
+  let pastFindings: string[] = [];
   try {
-    const alreadyReviewed = await checkAlreadyReviewed(
+    prior = await getPriorReviews(
+      octokit,
+      prContext.owner,
+      prContext.repo,
+      prContext.prNumber
+    );
+    pastFindings = await getPastFindings(
       octokit,
       prContext.owner,
       prContext.repo,
       prContext.prNumber,
-      prContext.headSha
+      prior.reviewIds
     );
-    if (alreadyReviewed) {
-      core.info(
-        `Commit ${prContext.headSha.slice(0, 7)} has already been reviewed. Skipping.`
-      );
-      core.setOutput("review_posted", "false");
-      core.setOutput("findings_count", "0");
-      return;
-    }
   } catch (err) {
     core.warning(
       `Could not check for existing reviews: ${err instanceof Error ? err.message : String(err)}. Proceeding.`
     );
   }
 
-  // Fetch and filter the diff
+  let rejectedFindings: string[] = [];
+  try {
+    rejectedFindings = await getRejectedFindings(octokit, prContext.owner, prContext.repo);
+    if (rejectedFindings.length > 0) {
+      core.info(`Passing ${rejectedFindings.length} downvoted past finding(s) to the reviewer.`);
+    }
+  } catch (err) {
+    core.warning(
+      `Could not read reviewer feedback: ${err instanceof Error ? err.message : String(err)}. Proceeding.`
+    );
+  }
+
+  if (prior.reviewedShas.includes(prContext.headSha)) {
+    core.info(
+      `Commit ${prContext.headSha.slice(0, 7)} has already been reviewed. Skipping.`
+    );
+    core.setOutput("review_posted", "false");
+    core.setOutput("findings_count", "0");
+    return;
+  }
+
+  // Full PR diff: used for inline comment placement (GitHub rejects lines outside it)
   const files = await getPRDiff(
     octokit,
     prContext.owner,
@@ -92,7 +123,31 @@ async function main() {
   );
   core.info(`Fetched ${files.length} changed file(s).`);
 
-  const { files: filtered, excluded } = filterFiles(files, {
+  let toReview = files;
+  const lastSha = prior.reviewedShas.at(-1);
+  if (lastSha) {
+    try {
+      const prFiles = new Set(files.map((f) => f.filename));
+      // Intersect with the PR diff so files only touched by merging the base branch are skipped.
+      // shortcut: base-branch changes merged into a file the PR also touches still get reviewed; fix by diffing against the merge commit's parents if it gets noisy.
+      toReview = (
+        await getPRDiff(octokit, prContext.owner, prContext.repo, lastSha, prContext.headSha)
+      ).filter((f) => prFiles.has(f.filename));
+      core.info(
+        `Incremental review: ${toReview.length} file(s) changed since ${lastSha.slice(0, 7)}.`
+      );
+    } catch (err) {
+      // e.g. last reviewed commit no longer exists after a force-push
+      core.warning(
+        `Could not diff against last reviewed commit ${lastSha.slice(0, 7)}: ${err instanceof Error ? err.message : String(err)}. Reviewing full PR.`
+      );
+    }
+  }
+  if (pastFindings.length > 0) {
+    core.info(`Passing ${pastFindings.length} past critical/high/medium finding(s) to the reviewer.`);
+  }
+
+  const { files: filtered, excluded } = filterFiles(toReview, {
     excludePatterns: inputs.excludePatterns,
     maxFileSizeKb: inputs.maxFileSizeKb,
     maxDiffSizeKb: inputs.maxDiffSizeKb,
@@ -112,14 +167,21 @@ async function main() {
     return;
   }
 
+  // shortcut: extension list only; add more doc types here if docs-only PRs still get reviewed.
+  if (filtered.every((f) => /\.(md|mdx|txt|rst)$/i.test(f.filename))) {
+    core.info("Only documentation changed. Skipping review.");
+    core.setOutput("review_posted", "false");
+    core.setOutput("findings_count", "0");
+    return;
+  }
+
   core.info(`${filtered.length} file(s) queued for review:`);
   for (const f of filtered) {
     core.info(`  ${f.filename} (+${f.additions}/-${f.deletions})`);
   }
 
   // Run Claude review
-  core.info(`Running AI review with model: ${inputs.model}`);
-  const reviewResult = await runReview(filtered, inputs);
+  const reviewResult = await runReview(filtered, inputs, { pastFindings, rejectedFindings });
   core.info(
     `Review complete: ${reviewResult.findings.length} finding(s).`
   );
@@ -140,7 +202,8 @@ async function main() {
     prContext.prNumber,
     prContext.headSha,
     reviewResult,
-    filtered
+    files,
+    inputs.requestChanges
   );
   core.info("Review published.");
   core.setOutput("review_posted", "true");

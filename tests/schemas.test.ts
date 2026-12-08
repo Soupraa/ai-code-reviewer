@@ -10,6 +10,7 @@ const V = {
   severity: "high",
   category: "bug",
   message: "oops",
+  confidence: 0.9,
 };
 
 describe("ReviewFindingSchema", () => {
